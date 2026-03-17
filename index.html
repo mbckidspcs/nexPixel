@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NeoPixel 150 LED Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #0f172a; color: #f8fafc; font-family: sans-serif; }
+        .led {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background-color: #1e293b;
+            transition: background-color 0.05s, box-shadow 0.05s;
+        }
+        .led.on {
+            background-color: #22d3ee;
+            box-shadow: 0 0 8px #22d3ee, 0 0 12px #22d3ee;
+        }
+        .matrix-container {
+            display: grid;
+            gap: 3px;
+            padding: 15px;
+            background: #020617;
+            border: 4px solid #334155;
+            border-radius: 12px;
+            margin: 0 auto;
+            max-width: 90vw;
+            overflow: auto;
+        }
+        input[type="range"] {
+            accent-color: #22d3ee;
+        }
+        .control-card {
+            background: #1e293b;
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid #334155;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="text-center mb-6">
+        <h1 class="text-3xl font-bold text-cyan-400">Advanced NeoPixel Panel</h1>
+        <p class="text-slate-400 mt-2">Hardware Limit: 150 LEDs</p>
+    </div>
+
+    <!-- Main Layout Container -->
+    <div class="flex flex-col lg:flex-row gap-8 items-start justify-center w-full max-w-6xl">
+        
+        <!-- Simulation Column -->
+        <div class="flex-1 flex flex-col items-center w-full">
+            <div id="matrix" class="matrix-container mb-6"></div>
+            
+            <div id="ledCounter" class="text-lg font-mono px-4 py-2 bg-slate-900 rounded-full border border-slate-700">
+                Total LEDs: <span id="ledCountText" class="text-cyan-400">150</span> / 150
+            </div>
+        </div>
+
+        <!-- Controls Column -->
+        <div class="w-full lg:w-96 bg-slate-800 p-6 rounded-xl border border-slate-700 space-y-4 shadow-xl">
+            <!-- Text Input -->
+            <div>
+                <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Display Text</label>
+                <input type="text" id="textInput" value="ENGINEERING TECHNOLOGY" 
+                       class="w-full bg-slate-900 border border-slate-600 rounded p-2 text-cyan-300 focus:outline-none focus:border-cyan-500"
+                       oninput="updateSettings()">
+            </div>
+
+            <!-- Dimension Controls -->
+            <div class="grid grid-cols-2 gap-4">
+                <div class="control-card">
+                    <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Width</label>
+                    <div class="flex items-center gap-2">
+                        <input type="range" id="widthInput" min="5" max="50" value="15" class="flex-1" oninput="updateSettings()">
+                        <span id="widthVal" class="text-cyan-400 font-mono text-sm w-6">15</span>
+                    </div>
+                </div>
+                <div class="control-card">
+                    <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Height</label>
+                    <div class="flex items-center gap-2">
+                        <input type="range" id="heightInput" min="5" max="30" value="10" class="flex-1" oninput="updateSettings()">
+                        <span id="heightVal" class="text-cyan-400 font-mono text-sm w-6">10</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Animation Controls -->
+            <div class="grid grid-cols-2 gap-4">
+                <div class="control-card">
+                    <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Spacing</label>
+                    <div class="flex items-center gap-2">
+                        <input type="range" id="spacingInput" min="0" max="10" value="3" class="flex-1" oninput="updateSettings()">
+                        <span id="spacingVal" class="text-cyan-400 font-mono text-sm">3</span>
+                    </div>
+                </div>
+                <div class="control-card">
+                    <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Speed</label>
+                    <div class="flex items-center gap-2">
+                        <input type="range" id="speedInput" min="1" max="20" value="10" class="flex-1" oninput="updateSettings()">
+                        <span id="speedVal" class="text-cyan-400 font-mono text-sm">10</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Thickness Control -->
+            <div class="control-card">
+                <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Thickness (Threshold)</label>
+                <div class="flex items-center gap-2">
+                    <input type="range" id="thickInput" min="50" max="250" value="220" class="flex-1" oninput="updateSettings()">
+                    <span id="thickVal" class="text-cyan-400 font-mono text-sm">220</span>
+                </div>
+            </div>
+
+            <button onclick="resetScroll()" class="w-full py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded transition">Reset Animation</button>
+        </div>
+    </div>
+
+    <canvas id="fontCanvas" width="2000" height="50" style="display:none;"></canvas>
+
+    <script>
+        let cols = 15;
+        let rows = 10;
+        let displayText = "ENGINEERING TECHNOLOGY";
+        let scrollX = 0;
+        let leds = [];
+        let charSpacing = 3; 
+        let threshold = 220;
+        let speed = 10;
+        let animationFrame;
+        let lastTime = 0;
+        
+        const matrixDiv = document.getElementById('matrix');
+        const canvas = document.getElementById('fontCanvas');
+        const ctx = canvas.getContext('2d');
+
+        function updateSettings() {
+            displayText = document.getElementById('textInput').value;
+            charSpacing = parseInt(document.getElementById('spacingInput').value);
+            threshold = parseInt(document.getElementById('thickInput').value);
+            speed = parseInt(document.getElementById('speedInput').value);
+            
+            const newCols = parseInt(document.getElementById('widthInput').value);
+            const newRows = parseInt(document.getElementById('heightInput').value);
+
+            document.getElementById('spacingVal').innerText = charSpacing;
+            document.getElementById('thickVal').innerText = threshold;
+            document.getElementById('speedVal').innerText = speed;
+            document.getElementById('widthVal').innerText = newCols;
+            document.getElementById('heightVal').innerText = newRows;
+
+            const totalLeds = newCols * newRows;
+            const counterText = document.getElementById('ledCountText');
+            counterText.innerText = totalLeds;
+            counterText.className = totalLeds > 150 ? "text-red-500 animate-pulse" : "text-cyan-400";
+
+            if (newCols !== cols || newRows !== rows) {
+                cols = newCols;
+                rows = newRows;
+                createMatrix();
+                resetScroll();
+            }
+        }
+
+        function resetScroll() {
+            scrollX = cols;
+        }
+
+        function createMatrix() {
+            matrixDiv.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+            matrixDiv.innerHTML = '';
+            leds = [];
+            for (let i = 0; i < rows * cols; i++) {
+                const led = document.createElement('div');
+                led.className = 'led';
+                matrixDiv.appendChild(led);
+                leds.push(led);
+            }
+        }
+
+        function animate(time) {
+            if (time - lastTime > (200 / speed)) {
+                draw();
+                lastTime = time;
+            }
+            animationFrame = requestAnimationFrame(animate);
+        }
+
+        function draw() {
+            ctx.fillStyle = "black";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.imageSmoothingEnabled = false;
+            ctx.fillStyle = "white";
+            
+            const fontSize = Math.floor(rows * 0.9);
+            ctx.font = `300 ${fontSize}px "Segoe UI", "Arial Narrow", sans-serif`; 
+
+            let currentX = scrollX;
+            for (let i = 0; i < displayText.length; i++) {
+                const char = displayText[i];
+                ctx.fillText(char, currentX, rows * 0.8);
+                const charWidth = ctx.measureText(char).width;
+                currentX += Math.ceil(charWidth) + charSpacing;
+            }
+
+            const totalWidth = currentX - scrollX;
+            const imageData = ctx.getImageData(0, 0, cols, rows).data;
+
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const ledIndex = y * cols + x;
+                    const canvasIndex = (y * cols + x) * 4;
+                    const brightness = imageData[canvasIndex];
+                    
+                    if (brightness >= threshold) {
+                        leds[ledIndex].classList.add('on');
+                    } else {
+                        leds[ledIndex].classList.remove('on');
+                    }
+                }
+            }
+
+            scrollX--;
+            if (scrollX < -totalWidth) {
+                scrollX = cols;
+            }
+        }
+
+        updateSettings();
+        createMatrix();
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>
